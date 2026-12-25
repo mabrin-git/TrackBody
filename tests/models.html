@@ -1,0 +1,75 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Загрузка моделей</title>
+<style>body { margin: 12px; font: 14px "Segoe UI", sans-serif } canvas { display: block; max-width: 100% }</style>
+<script type="importmap">{ "imports": { "three": "/app/lib/three/three.module.js", "three/addons/": "/app/lib/three/addons/", "three-vrm": "/app/lib/three-vrm/three-vrm.module.min.js" } }</script>
+<pre id="log"></pre>
+<div id="out"></div>
+<script type="module">
+// Opens freely licensed sample characters, kept in memory only, with the real
+// loader and puts each through the same poses.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { zipSync, strToU8 } from 'three/addons/libs/fflate.module.js';
+import { loadCharacter } from '/app/src/load/files.js';
+import { Avatar } from '/app/src/avatar/avatar.js';
+import { idlePose } from '/app/src/avatar/solver.js';
+import { boneName } from '/app/src/avatar/humanoid.js';
+import { POSES } from './rig-motion.js';
+
+const W = 420, H = 560;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.toneMapping = THREE.NeutralToneMapping;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#2340e8');
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.6;
+const sun = new THREE.DirectionalLight('#fff', 2.2); sun.position.set(1.5, 3, 2.5); scene.add(sun, new THREE.AmbientLight('#fff', 1));
+const camera = new THREE.PerspectiveCamera(30, W / H, 0.05, 50);
+
+async function file(url, name = url.split('/').pop()) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  return new File([await r.arrayBuffer()], name);
+}
+// Several files packed the way Sketchfab does it.
+async function zipped(name, parts) {
+  const out = {};
+  for (const [path, url] of Object.entries(parts)) out[path] = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  return new File([zipSync(out)], name);
+}
+window.models = {
+  file, zipped, zipSync, strToU8, loadCharacter, Avatar, THREE, scene, camera, renderer, idlePose, POSES,
+  async open(files, options) {
+    this.avatar?.dispose();
+    const t0 = performance.now();
+    const source = await loadCharacter([files].flat());
+    const avatar = this.avatar = new Avatar(source, options);
+    scene.add(avatar.root);
+    const { map } = avatar.rig, n = (b) => (b ? boneName(b) : null);
+    return {
+      ms: Math.round(performance.now() - t0), name: avatar.name, type: source.type, source: avatar.rig.source, posed: avatar.rig.wasPosed, look: avatar.looks?.look, missing: source.missing,
+      springs: avatar.springs?.count ?? 'own ' + avatar.ownSprings, faces: avatar.face.expressions?.count ?? 0, bones: avatar.rig.bones.length,
+      hips: n(map.hips), spine: map.spine.map(n), neck: map.neck.map(n), head: n(map.head),
+      left: Object.fromEntries(Object.entries(map.left).map(([k, v]) => [k, k === 'fingers' ? Object.entries(v).map(([f, c]) => f + ':' + c.length).join(' ') : n(v)])),
+      height: +(avatar.rig.box.max.y - avatar.rig.box.min.y).toFixed(3),
+    };
+  },
+  sheet(title, views = [['idle', [0.6, 1.0, 4.2], [0, 0.85, 0]], ['wave', [0.4, 1.2, 3.6], [0, 0.95, 0]], ['sit', [2.4, 1.2, 3.2], [0, 0.8, 0]]]) {
+    const c = document.createElement('canvas'); c.width = W * views.length; c.height = H;
+    const g = c.getContext('2d');
+    views.forEach(([pose, from, at], i) => {
+      const p = pose === 'idle' ? idlePose(1) : { jaw: 0, gaze: { yaw: 0, pitch: 0 }, shapes: null, time: 1, ...POSES[pose] };
+      this.avatar.aim(p); this.avatar.rig.move(1); this.avatar.placeOnStage(p, 0.1);
+      for (let k = 0; k < 60; k++) this.avatar.swing(1 / 60);
+      camera.position.set(...from); camera.lookAt(...at);
+      renderer.render(scene, camera);
+      g.drawImage(renderer.domElement, i * W, 0);
+    });
+    const p = document.createElement('div'); p.textContent = title;
+    document.querySelector('#out').replaceChildren(p, c); scrollTo(0, 0);
+  },
+};
+document.querySelector('#log').textContent = 'готово';
+</script>

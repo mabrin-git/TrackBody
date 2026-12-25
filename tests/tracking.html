@@ -1,0 +1,95 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tracking check</title>
+<style>body{margin:12px;font:14px system-ui;background:#fff}canvas,video{max-width:100%;height:auto;display:block;margin:8px 0}</style>
+<pre id="log">loading</pre>
+<div id="out"></div>
+<script type="module">
+// Drives the real tracker from a canvas that plays the part of the camera, and
+// exposes the results on window.check so they can be measured from the console.
+// Its clock lives in a worker, because timers in a hidden tab almost stop.
+import { Tracker } from '../app/src/tracking/tracker.js';
+const log = document.getElementById('log');
+const out = document.getElementById('out');
+const say = (s) => { log.textContent += '\n' + s; };
+const tracker = new Tracker(new URL('../app/', location.href).href);
+const t0 = performance.now();
+const ready = tracker.load((p) => say(`models ${Math.round(p * 100)}%`))
+  .then(() => say(`loaded in ${Math.round(performance.now() - t0)} ms`), (e) => say('FAILED ' + e.message));
+let last = null;
+tracker.onframe = (f) => { last?.frame.close(); last = f; count.body++; };
+const count = { body: 0, face: 0, hands: 0 };
+tracker.onface = () => count.face++;
+tracker.onhands = () => count.hands++;
+
+const camera = document.createElement('canvas');
+camera.width = 1280; camera.height = 720;
+Object.defineProperties(camera, { videoWidth: { get: () => camera.width }, videoHeight: { get: () => camera.height }, readyState: { value: 4 } });
+const g = camera.getContext('2d');
+let paint = null;
+let ticks = 0;
+const metronome = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1000 / 30)'])));
+metronome.onmessage = () => {
+  if (!paint) return;
+  g.fillStyle = '#8a8f99'; g.fillRect(0, 0, camera.width, camera.height);
+  paint(g, ++ticks);
+  tracker.video = camera;
+  tracker.tick(performance.now());
+};
+const wait = (ms) => new Promise((resolve) => {
+  const until = performance.now() + ms;
+  const { port1, port2 } = new MessageChannel();
+  port1.onmessage = () => (performance.now() < until ? port2.postMessage(0) : resolve());
+  port2.postMessage(0);
+});
+
+async function picture(url) {
+  const img = new Image(); img.crossOrigin = 'anonymous'; img.src = url; await img.decode(); return img;
+}
+// Shows a picture to the tracker, moved around a little so it behaves like video.
+async function play(img, { height = 720, x = 640, y = 360, sway = 0 } = {}, ms = 2500) {
+  await ready;
+  const w = img.naturalWidth * height / img.naturalHeight;
+  paint = (g, n) => g.drawImage(img, x - w / 2 + sway * Math.sin(n / 12), y - height / 2, w, height);
+  await new Promise((r) => { const m = new Worker(URL.createObjectURL(new Blob([`setTimeout(() => postMessage(0), ${ms})`]))); m.onmessage = () => { m.terminate(); r(); }; });
+  return { body: tracker.body, face: tracker.face, left: tracker.left, right: tracker.right, fps: tracker.fps, last,
+    cost: Object.fromEntries(Object.entries(tracker.lanes).map(([k, l]) => [k, +l.cost.toFixed(1)])) };
+}
+function draw(result, title) {
+  const c = document.createElement('canvas'); c.width = result.last.width; c.height = result.last.height;
+  const g = c.getContext('2d'); g.drawImage(result.last.frame, 0, 0);
+  const dot = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); g.arc(x * c.width, y * c.height, r, 0, 7); g.fill(); };
+  if (result.body) for (let i = 0; i < 33; i++) dot(result.body.image[i * 4], result.body.image[i * 4 + 1], 6, i % 2 ? '#ff5a1f' : '#2340e8');
+  if (result.left) for (let i = 0; i < 63; i += 3) dot(result.left.image[i], result.left.image[i + 1], 4, '#ffd400');
+  if (result.right) for (let i = 0; i < 63; i += 3) dot(result.right.image[i], result.right.image[i + 1], 4, '#00d0ff');
+  if (result.face) for (let i = 0; i < 478 * 3; i += 9) dot(result.face.image[i], result.face.image[i + 1], 1.5, '#fff');
+  const p = document.createElement('div'); p.textContent = title; out.prepend(p, c);
+}
+window.check = { count, tracker, ready, picture, play, draw, say, camera, stop() { paint = null; } };
+</script>
+<script type="module">
+// Turns the camera instead of the person: rotating a pinhole camera only warps
+// the picture, so the true change of orientation is known exactly.
+check.turned = (img, yaw, pitch, { height = 620 } = {}) => {
+  const W = 1280, H = 720, f = Math.hypot(W, H) / 2 / Math.tan(37.5 * Math.PI / 180);
+  const src = document.createElement('canvas'); src.width = W; src.height = H;
+  const s = src.getContext('2d', { willReadFrequently: true });
+  s.fillStyle = '#b5aca0'; s.fillRect(0, 0, W, H);
+  const w = img.naturalWidth * height / img.naturalHeight;
+  s.drawImage(img, W / 2 - w / 2, H / 2 - height / 2, w, height);
+  const a = s.getImageData(0, 0, W, H), b = s.createImageData(W, H);
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  for (let v = 0, k = 0; v < H; v++) for (let u = 0; u < W; u++, k += 4) {
+    let x = (u - W / 2) / f, y = (v - H / 2) / f, z = 1;
+    [y, z] = [cp * y - sp * z, sp * y + cp * z];
+    [x, z] = [cy * x + sy * z, -sy * x + cy * z];
+    const p = Math.round(x / z * f + W / 2), q = Math.round(y / z * f + H / 2);
+    if (z > 0 && p >= 0 && q >= 0 && p < W && q < H) { const j = (q * W + p) * 4; b.data[k] = a.data[j]; b.data[k + 1] = a.data[j + 1]; b.data[k + 2] = a.data[j + 2]; }
+    else { b.data[k] = 181; b.data[k + 1] = 172; b.data[k + 2] = 160; }
+    b.data[k + 3] = 255;
+  }
+  const out = document.createElement('canvas'); out.width = W; out.height = H; out.getContext('2d').putImageData(b, 0, 0);
+  Object.defineProperties(out, { naturalWidth: { value: W }, naturalHeight: { value: H } });
+  return out;
+};
+</script>

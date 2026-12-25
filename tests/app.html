@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Приложение с подставной камерой</title>
+<style>html, body { margin: 0; height: 100% } iframe { display: block; width: 100vw; height: 100vh; border: 0 }</style>
+<iframe id="app"></iframe>
+<script type="module">
+// Runs the whole app, but its "webcam" is a canvas showing test photographs, so
+// nobody's real camera has to be switched on. Its animation clock is a worker,
+// because a hidden tab is hardly ever given a frame; "?real" leaves the browser's own.
+const real = location.search.includes('real');
+const RATE = Number(new URLSearchParams(location.search).get('rate') ?? 30); // pictures a second that the "webcam" delivers
+const frame = document.querySelector('#app');
+const W = 1280, H = 720;
+const [wide, high] = (new URLSearchParams(location.search).get('size') ?? '1280x720').split('x').map(Number); // of the picture that it delivers
+const canvas = document.createElement('canvas'); canvas.width = wide; canvas.height = high;
+const g = canvas.getContext('2d'); g.setTransform(high / H, 0, 0, high / H, (wide - W * high / H) / 2, 0);
+let paint = () => {};
+let ticks = 0;
+const clock = (hz, tick) => { const w = new Worker(URL.createObjectURL(new Blob([`setInterval(() => postMessage(0), ${1000 / hz})`]))); w.onmessage = tick; return w; };
+clock(RATE, () => { g.fillStyle = '#8a8f99'; g.fillRect(0, 0, W, H); paint(g, ++ticks); setTimeout(() => { const list = standIn.watching; standIn.watching = []; const now = frame.contentWindow?.performance.now(); list.forEach((f) => f(now)); }); });
+const stream = canvas.captureStream(RATE);
+const photos = {};
+window.standIn = {
+  waiting: [],
+  watching: [],
+  raf(f) { this.waiting.push(f); return this.waiting.length; },
+  newFrame(f) { this.watching.push(f); return this.watching.length; },
+  async camera(win) {
+    if (stand.refuse) throw new win.DOMException('test', stand.refuse);
+    return new win.MediaStream(stream.getVideoTracks().map((t) => t.clone()));
+  },
+};
+clock(60, () => { const list = standIn.waiting; standIn.waiting = []; const now = frame.contentWindow?.performance.now(); list.forEach((f) => f(now)); });
+window.stand = {
+  frame, photos, canvas,
+  get app() { return frame.contentWindow.dvoynik; },
+  get doc() { return frame.contentDocument; },
+  async photo(name) {
+    if (!photos[name]) { const i = new Image(); i.crossOrigin = 'anonymous'; i.src = `https://storage.googleapis.com/mediapipe-assets/${name}`; await i.decode(); photos[name] = i; }
+    return photos[name];
+  },
+  async show(name, { height = H, x = W / 2, y = H / 2, sway = 0, sine = 0 } = {}) {
+    const img = await this.photo(name);
+    const w = img.naturalWidth * height / img.naturalHeight;
+    paint = (g, n) => g.drawImage(img, x - w / 2 + sway * Math.sin(n / 14), y - height / 2 + sine * Math.sin(n / 9), w, height);
+  },
+  paint(f) { paint = f; },
+  blank() { paint = () => {}; },
+  click(id) { this.doc.getElementById(id).click(); },
+  set(id, value) { const e = this.doc.getElementById(id); if (e.type === 'checkbox') { if (e.checked !== value) e.click(); } else { e.value = value; e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input')); } },
+  pick(name, value) { this.doc.querySelector(`[name="${name}"][value="${value}"]`).click(); },
+  async open() {
+    // The robot is the measure for the tests; "?first" starts the way a user does.
+    if (!location.search.includes('first')) localStorage.setItem('dvoynik', JSON.stringify({ ...JSON.parse(localStorage.getItem('dvoynik') ?? '{}'), robot: true }));
+    const page = await (await fetch('/app/index.html')).text();
+    const shim = `<base href="/app/"><script>
+      if (!${real}) window.requestAnimationFrame = (f) => parent.standIn.raf(f);
+      if (!${real}) HTMLVideoElement.prototype.requestVideoFrameCallback = function (f) { return parent.standIn.newFrame(f); };
+      if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = () => parent.standIn.camera(window);
+    <\/script>`;
+    standIn.waiting = []; standIn.watching = [];
+    return new Promise((resolve) => { frame.onload = () => resolve('opened'); frame.srcdoc = page.replace('<head>', `<head>${shim}`); });
+  },
+};
+await stand.open();
+document.title = 'готово';
+</script>

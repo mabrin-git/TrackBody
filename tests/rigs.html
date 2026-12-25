@@ -1,0 +1,62 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Проверка скелетов</title>
+<style>body { font: 14px/1.5 "Segoe UI", sans-serif; margin: 24px } pre { white-space: pre-wrap } .bad { color: #c00 }</style>
+<script type="importmap">{ "imports": { "three": "/app/lib/three/three.module.js", "three/addons/": "/app/lib/three/addons/" } }</script>
+<h1>Проверка скелетов</h1>
+<pre id="log"></pre>
+<script type="module">
+import { Vector3 } from 'three';
+import { findHumanoid, FINGERS } from '/app/src/avatar/humanoid.js';
+import { SCHEMES, build } from './skeletons.js';
+import { run } from './rig-motion.js';
+
+const log = document.querySelector('#log');
+const lines = window.report = [];
+const say = (text, bad) => { lines.push(text); const s = document.createElement('span'); s.textContent = text + '\n'; if (bad) s.className = 'bad'; log.append(s); };
+
+function compare(found, roles, name) {
+  const wrong = [];
+  const nameOf = (b) => (b ? b.userData.name ?? b.name : '—');
+  const expect = (label, bone, role) => {
+    const want = roles.get(role) ?? null;
+    if ((bone ?? null) !== want) wrong.push(`${label}: ${nameOf(bone)} instead of ${nameOf(want)}`);
+  };
+  const { map } = found;
+  expect('hips', map.hips, 'hips'); expect('head', map.head, 'head');
+  const spine = ['spine0', 'spine1', 'spine2'].map((r) => roles.get(r)).filter(Boolean);
+  if (map.spine.map(nameOf).join() !== spine.map(nameOf).join()) wrong.push(`spine: ${map.spine.map(nameOf)} instead of ${spine.map(nameOf)}`);
+  if (map.neck.map(nameOf).join() !== nameOf(roles.get('neck'))) wrong.push(`neck: ${map.neck.map(nameOf)}`);
+  if (name !== 'unnamed') expect('jaw', map.jaw, 'jaw');
+  for (const side of ['left', 'right']) {
+    for (const role of ['clavicle', 'upperArm', 'lowerArm', 'hand', 'upperLeg', 'lowerLeg', 'foot', 'toes']) expect(`${side}.${role}`, map[side][role], `${side}.${role}`);
+    if (name !== 'unnamed' && name !== 'rigify') expect(`${side}.eye`, map[side].eye, `${side}.eye`);
+    for (const f of FINGERS) {
+      const want = [0, 1, 2].map((i) => roles.get(`${side}.${f}${i}`));
+      const got = map[side].fingers[f] ?? [];
+      if (want.some((b, i) => b !== got[i]) || got.length !== 3) wrong.push(`${side}.${f}: ${got.map(nameOf)} instead of ${want.map(nameOf)}`);
+    }
+  }
+  return wrong;
+}
+
+let bad = 0, total = 0;
+const variants = { plain: {}, 'A-pose': { arms: 0.8 }, sketchfab: { suffix: true, sanitise: true }, swapped: { swapped: true }, cm: { scale: 0.01 } };
+for (const scheme of Object.keys(SCHEMES)) {
+  for (const [variant, options] of Object.entries(variants)) {
+    total++;
+    let wrong;
+    try {
+      const { roles, bones } = build(scheme, options);
+      const found = findHumanoid(bones);
+      wrong = found ? compare(found, roles, scheme) : ['nothing found'];
+      if (found && (found.source === 'shape') !== (scheme === 'unnamed')) wrong.push(`source ${found.source}`);
+    } catch (e) { wrong = [e.stack]; }
+    if (wrong.length) bad++;
+    say(`${wrong.length ? 'FAIL' : 'ok  '} ${scheme} / ${variant}${wrong.length ? '\n       ' + wrong.slice(0, 12).join('\n       ') + (wrong.length > 12 ? `\n       … ${wrong.length - 12} more` : '') : ''}`, wrong.length);
+  }
+}
+say(`${total - bad} of ${total} passed`);
+say(''); say('Motion'); run(say);
+window.finished = true;
+</script>

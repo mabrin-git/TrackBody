@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Осмотр персонажа</title>
+<style>body { margin: 0; background: #2340e8 } canvas { display: block }</style>
+<script type="importmap">{ "imports": { "three": "/app/lib/three/three.module.js", "three/addons/": "/app/lib/three/addons/" } }</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createDouble } from '/app/src/avatar/double.js';
+import { Avatar } from '/app/src/avatar/avatar.js';
+import { idlePose } from '/app/src/avatar/solver.js';
+import { POSES } from './rig-motion.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(1200, 700);
+document.body.append(renderer.domElement);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#2340e8');
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.7;
+const sun = new THREE.DirectionalLight('#fff', 2); sun.position.set(1.5, 3, 2.5); scene.add(sun);
+const camera = new THREE.PerspectiveCamera(30, 1200 / 700, 0.05, 50);
+const { model, face } = createDouble();
+const avatar = new Avatar({ model, name: 'Дубль', type: 'double', face });
+scene.add(avatar.root);
+window.look = {
+  avatar, face, scene, THREE, camera,
+  show({ pose = 'idle', from = [0, 1.0, 4], at = [0, 0.9, 0], expression } = {}) {
+    const p = pose === 'idle' ? idlePose(1) : { jaw: 0, gaze: { yaw: 0, pitch: 0 }, ...POSES[pose] };
+    avatar.aim(p); avatar.rig.move(1);
+    avatar.placeOnStage(p, 0.1);
+    avatar.swing(1 / 60);
+    face.update({ jaw: p.jaw, gaze: p.gaze, ...expression });
+    camera.position.set(...from); camera.lookAt(...at);
+    renderer.render(scene, camera);
+    return { map: avatar.rig.source, size: avatar.rig.size };
+  },
+};
+look.show();
+</script>

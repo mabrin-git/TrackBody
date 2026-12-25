@@ -1,0 +1,110 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Персонаж поверх человека</title>
+<style>body { margin: 12px; font: 14px "Segoe UI", sans-serif } canvas { display: block; margin: 8px 0; max-width: 100% }</style>
+<script type="importmap">{ "imports": { "three": "/app/lib/three/three.module.js", "three/addons/": "/app/lib/three/addons/" } }</script>
+<pre id="log">loading</pre>
+<div id="out"></div>
+<script type="module">
+// Shows test photographs to the real tracker and lays the real character over them.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Tracker } from '/app/src/tracking/tracker.js';
+import { verticalFov } from '/app/src/tracking/geometry.js';
+import { Solver, yawPitchRoll } from '/app/src/avatar/solver.js';
+import { createDouble } from '/app/src/avatar/double.js';
+import { Avatar } from '/app/src/avatar/avatar.js';
+
+const W = 1280, H = 720;
+const log = document.querySelector('#log');
+const say = (s) => { log.textContent += '\n' + s; };
+const tracker = new Tracker(new URL('../app/', location.href).href);
+const ready = tracker.load().then(() => say('models loaded'), (e) => say('FAILED ' + e.message));
+
+const camera = document.createElement('canvas'); camera.width = W; camera.height = H;
+Object.defineProperties(camera, { videoWidth: { get: () => W }, videoHeight: { get: () => H }, readyState: { value: 4 } });
+const g = camera.getContext('2d');
+let paint = null, ticks = 0;
+const metronome = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 1000 / 30)'])));
+metronome.onmessage = () => {
+  if (!paint) return;
+  g.fillStyle = '#8a8f99'; g.fillRect(0, 0, W, H);
+  paint(g, ++ticks);
+  tracker.video = camera;
+  tracker.tick(performance.now());
+};
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H, false);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.7;
+const sun = new THREE.DirectionalLight('#fff', 2); sun.position.set(1.5, 3, 2.5); scene.add(sun);
+const eye = new THREE.PerspectiveCamera(verticalFov(W, H), W / H, 0.05, 50);
+const { model, face } = createDouble();
+const avatar = new Avatar({ model, name: 'Дубль', type: 'double', face });
+scene.add(avatar.root);
+
+const solver = new Solver();
+let last = null, pose = null;
+const costs = [];
+tracker.onframe = (f) => {
+  last?.frame.close(); last = f;
+  const t0 = performance.now();
+  pose = solver.update(tracker, f.time / 1000);
+  if (pose) { avatar.aim(pose); avatar.rig.move(1); avatar.placeOver(pose); avatar.swing(1 / 30); }
+  costs.push(performance.now() - t0);
+};
+const wait = (ms) => new Promise((r) => { const m = new Worker(URL.createObjectURL(new Blob([`setTimeout(() => postMessage(0), ${ms})`]))); m.onmessage = () => { m.terminate(); r(); }; });
+
+window.over = {
+  tracker, solver, avatar, face, eye, scene, renderer, THREE, costs, camera, W, H,
+  get pose() { return pose; }, get last() { return last; },
+  ready,
+  async picture(url) { const i = new Image(); i.crossOrigin = 'anonymous'; i.src = url; await i.decode(); return i; },
+  async play(img, { height = H, x = W / 2, y = H / 2, sway = 0 } = {}, ms = 2500) {
+    await ready;
+    tracker.reset(); solver.reset(); costs.length = 0;
+    const w = img.naturalWidth * height / img.naturalHeight;
+    paint = (g, n) => g.drawImage(img, x - w / 2 + sway * Math.sin(n / 12), y - height / 2, w, height);
+    await wait(ms);
+    return this.report();
+  },
+  report() {
+    if (!pose) return 'no pose';
+    const d = (r) => +(r * 180 / Math.PI).toFixed(1);
+    const ypr = (q) => { const a = yawPitchRoll(q); return [d(a.yaw), d(a.pitch), d(a.roll)]; };
+    const v = (a) => a.toArray().map((x) => +x.toFixed(2));
+    return {
+      tilt: d(solver.tilt), hips: ypr(pose.hips), chest: ypr(pose.chest), head: ypr(pose.head), jaw: +pose.jaw.toFixed(2),
+      left: { upper: v(pose.left.upperArm), lower: v(pose.left.lowerArm), hand: !!pose.left.hand }, right: { upper: v(pose.right.upperArm), lower: v(pose.right.lowerArm), hand: !!pose.right.hand },
+      shoulders: pose.shoulders && v(pose.shoulders), sizes: pose.sizes, scale: +avatar.root.scale.y.toFixed(3), hipsSeen: +pose.hipsSeen?.toFixed(2),
+      face: !!tracker.face, hands: [!!tracker.left, !!tracker.right], fps: +tracker.fps.toFixed(1), solve: +(costs.reduce((a, b) => a + b, 0) / costs.length).toFixed(2),
+    };
+  },
+  // The picture on the left, the character over it on the right.
+  shot(title, { fade = 1, side = true, crop = null } = {}) {
+    renderer.render(scene, eye);
+    if (crop) {
+      const [x, y, w, h] = crop, k = 1180 / (2 * w);
+      const c = document.createElement("canvas"); c.width = 1180; c.height = h * k;
+      const o = c.getContext("2d");
+      o.drawImage(last.frame, x, y, w, h, 0, 0, 590, h * k); o.drawImage(last.frame, x, y, w, h, 590, 0, 590, h * k);
+      o.globalAlpha = fade; o.drawImage(renderer.domElement, x, y, w, h, 590, 0, 590, h * k);
+      const p = document.createElement("div"); p.textContent = title;
+      document.querySelector("#out").replaceChildren(p, c); scrollTo(0, 0);
+      return;
+    }
+    const c = document.createElement('canvas'); c.width = side ? W * 2 : W; c.height = H;
+    const o = c.getContext('2d');
+    if (side) o.drawImage(last.frame, 0, 0, W, H);
+    o.drawImage(last.frame, side ? W : 0, 0, W, H);
+    o.globalAlpha = fade; o.drawImage(renderer.domElement, side ? W : 0, 0, W, H);
+    const p = document.createElement('div'); p.textContent = title;
+    document.querySelector('#out').replaceChildren(p, c);
+    scrollTo(0, 0);
+  },
+  stop() { paint = null; },
+};
+</script>
