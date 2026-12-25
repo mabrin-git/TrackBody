@@ -1,0 +1,11 @@
+# Модели из игр публиковать нельзя: права на них у создателей игр
+app/character/
+
+# Собирается из исходников (tools\build.cmd)
+tools/*.exe
+
+# Служебное
+.claude/
+tests/tmp-data/
+Thumbs.db
+desktop.ini

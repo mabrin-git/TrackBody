@@ -1,0 +1,64 @@
+﻿ЧУЖОЙ КОД И МОДЕЛИ В «ДВОЙНИКЕ»
+
+Собственный код приложения распространяется по лицензии MIT, её текст в файле
+LICENSE. Кроме него, приложение опирается на открытые библиотеки. Все они лежат
+в папке рядом и работают на вашем компьютере, без интернета.
+
+three.js 0.187.0, рисует персонажа
+    Copyright 2010-2026 Three.js Authors
+    Лицензия MIT, текст: app\lib\three\LICENSE
+    Вместе с ней: fflate 0.8.3, распаковка архивов (Copyright 2026 Arjun Barrett, MIT),
+    и meshoptimizer 1.1, сжатые модели (Copyright 2016-2026 Arseny Kapoulkine, MIT).
+
+three-vrm 3.6.1, персонажи в формате .vrm
+    Copyright 2019-2026 pixiv Inc.
+    Лицензия MIT, текст: app\lib\three-vrm\LICENSE
+
+MediaPipe Tasks 1.2.3, слежение за телом, лицом и руками
+    Copyright The MediaPipe Authors
+    Лицензия Apache 2.0, текст: app\lib\mediapipe\LICENSE
+    Изменения: в файле vision_bundle.mjs убрана последняя строка со ссылкой
+    на отладочную карту кода, а файл vision_wasm_module_internal.wasm сжат
+    (gzip), его содержимое не изменено.
+    Обученные модели из папки app\models (тело, лицо, кисти, силуэт) созданы
+    Google и распространяются по той же лицензии.
+
+Сети глубины, файлы arms.bin, body.bin, hands.bin, head.bin, palm.bin и sure.bin
+в папке app\models
+    Сделаны для «Двойника»: по точкам, которые нашли модели Google, они уточняют,
+    как в пространстве расположены корпус, руки, ноги, кисти и голова. Учились
+    на кадрах с виртуальными актёрами Microsoft Rocketbox (Copyright 2020
+    Microsoft, лицензия MIT, https://github.com/microsoft/Microsoft-Rocketbox).
+    Самих актёров в приложении нет.
+
+Microsoft Edge WebView2 1.0.4314.35, окно приложения
+    Copyright Microsoft Corporation
+    Текст: bin\WebView2-LICENSE.txt
+
+Робот, который стоит на сцене при первом запуске
+    Собран из простых фигур самим приложением (app\src\avatar\double.js), чужих
+    моделей в нём нет.
+
+Персонажи, которых вы загружаете сами, принадлежат своим авторам. Условия
+указаны на странице модели; если в файле записан автор, приложение показывает
+его имя под именем персонажа.
+
+
+THE MIT LICENSE (fflate, meshoptimizer)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to use,
+copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
