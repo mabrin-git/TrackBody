@@ -32,7 +32,9 @@ static class Browser
         AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs e)
         {
             var file = Path.Combine(Bin, new AssemblyName(e.Name).Name + ".dll");
-            return File.Exists(file) ? Assembly.LoadFrom(file) : null;
+            // Windows marks what comes out of a downloaded archive as being from the
+            // internet, and LoadFrom refuses that. These libraries are the app's own.
+            return File.Exists(file) ? Assembly.UnsafeLoadFrom(file) : null;
         };
     }
 
