@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Двойник</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-gvXQXxFLXww6cGMqIddifDUc1NrASe+s4r5mc7uJFTU='; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob: data:; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": { "three": "./lib/three/three.module.js", "three/addons/": "./lib/three/addons/", "three-vrm": "./lib/three-vrm/three-vrm.module.min.js" } }
+</script>
+<script type="module" src="src/main.js"></script>
+</head>
+<body data-state="start">
+<div class="screen"><canvas id="view" aria-label="Персонаж"></canvas></div>
+<video id="camera" muted playsinline aria-hidden="true"></video>
+
+<main class="slate" id="slate">
+  <div class="clapper" aria-hidden="true"><i class="arm"></i><i class="bar"></i></div>
+
+  <div class="paper" data-for="start">
+    <h1>Двойник</h1>
+    <p class="lead">Встаньте перед камерой, и персонаж повторит ваши движения: повернёт голову, поднимет руку, согнёт пальцы.</p>
+    <button class="primary" id="start">Включить камеру</button>
+    <button class="quiet" data-act="open">Загрузить своего персонажа</button>
+    <p class="trouble" id="trouble" role="alert" hidden></p>
+    <p class="note">Подойдёт архив или файл .glb со Sketchfab, а также .vrm и .fbx. Его можно перетащить прямо в окно.</p>
+    <p class="note">Видео с камеры остаётся на этом компьютере.</p>
+  </div>
+
+  <div class="paper" data-for="live">
+    <div class="switcher" role="radiogroup" aria-label="Что показывать">
+      <label><input type="radio" name="mode" value="over"><span>На мне</span></label>
+      <label><input type="radio" name="mode" value="stage"><span>Сцена</span></label>
+    </div>
+
+    <div class="who">
+      <strong id="name"></strong>
+      <small id="credit" hidden></small>
+      <button class="link" data-act="open">Загрузить другого</button>
+      <button class="link" id="back" hidden></button>
+    </div>
+
+    <div class="group" data-mode="over">
+      <label class="row toggle"><span>Стереть меня из кадра</span><input type="checkbox" id="erase"></label>
+      <label class="row slide"><span>Размер персонажа</span><input type="range" id="size" min="0.7" max="1.5" step="0.01"></label>
+    </div>
+
+    <div class="group" data-mode="stage">
+      <div class="choices" role="radiogroup" aria-label="План">
+        <label><input type="radio" name="framing" value="full"><span>В рост</span></label>
+        <label><input type="radio" name="framing" value="waist"><span>По пояс</span></label>
+        <label><input type="radio" name="framing" value="face"><span>Лицо</span></label>
+      </div>
+      <div class="row">
+        <span id="colour-label">Фон</span>
+        <div class="swatches" role="radiogroup" aria-labelledby="colour-label">
+          <label title="Синий"><input type="radio" name="colour" value="blue" aria-label="Синий"><i style="--c:#2340e8"></i></label>
+          <label title="Зелёный, для замены фона в OBS"><input type="radio" name="colour" value="green" aria-label="Зелёный, для замены фона в OBS"><i style="--c:#00b140"></i></label>
+          <label title="Белый"><input type="radio" name="colour" value="white" aria-label="Белый"><i style="--c:#f1f2f5"></i></label>
+          <label title="Тёмный"><input type="radio" name="colour" value="dark" aria-label="Тёмный"><i style="--c:#20232b"></i></label>
+          <label title="Ваша комната с камеры"><input type="radio" name="colour" value="room" aria-label="Ваша комната с камеры"><i style="--c:linear-gradient(105deg,#e9d9bd 8%,#b98f63 34%,#6f8792 58%,#cfd8d6 88%)"></i></label>
+        </div>
+      </div>
+    </div>
+
+    <div class="group">
+      <label class="row slide" id="blur-row"><span>Размытие фона</span><input type="range" id="blur" min="0" max="1" step="0.05"></label>
+      <label class="row toggle"><span>Как в зеркале</span><input type="checkbox" id="mirror"></label>
+      <label class="row toggle" id="swinging-row" hidden><span>Волосы и одежда качаются</span><input type="checkbox" id="swinging"></label>
+      <label class="row toggle" id="touching-row" hidden><span>Руки касаются тела</span><input type="checkbox" id="touching"></label>
+      <label class="row toggle" id="toon-row" hidden><span>Мультяшный свет</span><input type="checkbox" id="toon"></label>
+      <label class="row slide"><span>Плавность</span><input type="range" id="steadiness" min="0" max="1" step="0.05"></label>
+    </div>
+
+    <div class="group">
+      <label class="row pick"><span>Камера</span><select id="cameras"></select></label>
+      <button class="link" id="straighten" title="Встаньте прямо и нажмите, если персонаж наклонён">Персонаж наклонён? Выровнять</button>
+    </div>
+
+    <div class="base">
+      <div class="foot">
+        <ul class="found" aria-label="Что видит камера"><li id="sees-body">Тело</li><li id="sees-face">Лицо</li><li id="sees-hands">Руки</li></ul>
+        <span id="fps"></span>
+      </div>
+      <div class="ends">
+        <button class="quiet" id="stop">Выключить камеру</button>
+        <button class="quiet" id="hide" title="Клавиша H">Скрыть панель</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<button class="show" id="show" title="Клавиша H" hidden>Показать панель</button>
+<p class="toast" id="toast" role="status" hidden></p>
+<div class="drop" id="drop" hidden><p>Отпустите файл, и персонаж выйдет на сцену</p></div>
+
+<dialog id="bones">
+  <form method="dialog">
+    <h2>Покажите, где что у персонажа</h2>
+    <p>Приложение не узнало скелет этой модели. Выберите кости вручную. Левая сторона здесь левая для самого персонажа. Голова и кисти обязательны, остальное можно пропустить.</p>
+    <div class="bones" id="bone-list"></div>
+    <div class="ends"><button class="primary" value="ok">Готово</button><button class="quiet" value="cancel" formnovalidate>Отмена</button></div>
+  </form>
+</dialog>
+
+<input type="file" id="file" multiple hidden accept=".zip,.glb,.gltf,.vrm,.fbx,.bin,.png,.jpg,.jpeg,.webp,.tga">
+<input type="file" id="video-file" hidden accept="video/*">
+</body>
+</html>
